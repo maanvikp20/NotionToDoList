@@ -1,0 +1,374 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Habit Tracker</title>
+    <style>
+      :root {
+        --bg: #191919;
+        --text: #9b9b9b;
+        --bright: #e6e6e6;
+        --cell: 12px;
+        --gap: 3px;
+        --l0: #2a2a2a;
+        --l1: #0e4429;
+        --l2: #006d32;
+        --l3: #26a641;
+        --l4: #39d353;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        padding: 16px;
+        background: var(--bg);
+        color: var(--text);
+        font:
+          14px -apple-system,
+          "Segoe UI",
+          sans-serif;
+      }
+      h2 {
+        margin: 0 0 4px;
+        font-size: 16px;
+        color: var(--bright);
+      }
+      .sub {
+        font-size: 12px;
+        margin-bottom: 12px;
+      }
+      .sub a {
+        color: #39d353;
+        cursor: pointer;
+        text-decoration: underline;
+      }
+      .habit {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 6px 0;
+        cursor: pointer;
+        color: var(--bright);
+        user-select: none;
+      }
+      .habit input {
+        width: 18px;
+        height: 18px;
+        accent-color: #26a641;
+        cursor: pointer;
+      }
+      .habit.done span {
+        color: var(--text);
+        text-decoration: line-through;
+      }
+      .progress {
+        height: 6px;
+        background: var(--l0);
+        border-radius: 3px;
+        margin: 10px 0 20px;
+        overflow: hidden;
+      }
+      .progress div {
+        height: 100%;
+        width: 0;
+        background: var(--l3);
+        transition: width 0.2s;
+      }
+      .heat {
+        font-size: 12px;
+      }
+      .wrap {
+        overflow-x: auto;
+        padding-bottom: 4px;
+      }
+      .months {
+        display: grid;
+        grid-auto-flow: column;
+        grid-auto-columns: var(--cell);
+        gap: var(--gap);
+        margin-left: 28px;
+        height: 16px;
+      }
+      .months span {
+        white-space: nowrap;
+      }
+      .body {
+        display: flex;
+      }
+      .dow {
+        display: grid;
+        grid-template-rows: repeat(7, var(--cell));
+        gap: var(--gap);
+        width: 28px;
+        line-height: var(--cell);
+      }
+      .grid {
+        display: grid;
+        grid-template-rows: repeat(7, var(--cell));
+        grid-auto-flow: column;
+        grid-auto-columns: var(--cell);
+        gap: var(--gap);
+      }
+      .cell {
+        width: var(--cell);
+        height: var(--cell);
+        border-radius: 2px;
+        background: var(--l0);
+        cursor: pointer;
+      }
+      .cell.empty {
+        background: transparent;
+        cursor: default;
+      }
+      .cell[data-l="1"] {
+        background: var(--l1);
+      }
+      .cell[data-l="2"] {
+        background: var(--l2);
+      }
+      .cell[data-l="3"] {
+        background: var(--l3);
+      }
+      .cell[data-l="4"] {
+        background: var(--l4);
+      }
+      .cell.sel {
+        outline: 1px solid #fff;
+      }
+      .footer {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        margin-top: 10px;
+        margin-left: 28px;
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+      .legend {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+      }
+      .legend .cell {
+        cursor: default;
+      }
+      .stats b {
+        color: var(--bright);
+      }
+      #err {
+        color: #e5534b;
+      }
+    </style>
+  </head>
+  <body>
+    <h2 id="title">Today</h2>
+    <div class="sub" id="sub"></div>
+    <div id="list"></div>
+    <div class="progress"><div id="bar"></div></div>
+
+    <div class="heat">
+      <div class="wrap">
+        <div class="months" id="months"></div>
+        <div class="body">
+          <div class="dow">
+            <span></span><span>Mon</span><span></span><span>Wed</span
+            ><span></span><span>Fri</span><span></span>
+          </div>
+          <div class="grid" id="grid"></div>
+        </div>
+      </div>
+      <div class="footer">
+        <div class="stats" id="stats"></div>
+        <div class="legend">
+          Less <span class="cell" data-l="0"></span
+          ><span class="cell" data-l="1"></span>
+          <span class="cell" data-l="2"></span
+          ><span class="cell" data-l="3"></span>
+          <span class="cell" data-l="4"></span> More
+        </div>
+      </div>
+    </div>
+    <div id="err"></div>
+
+    <script>
+      const KEY = new URLSearchParams(location.search).get("key") || "";
+      const WEEKS = 53;
+      let habits = [],
+        days = {},
+        selected = null;
+
+      // Local-date key, so "today" matches your timezone and resets at your midnight
+      const fmt = (d) =>
+        `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+      const startOfToday = () => {
+        const d = new Date();
+        d.setHours(0, 0, 0, 0);
+        return d;
+      };
+      const level = (s) =>
+        !s ? 0 : s < 0.25 ? 1 : s < 0.5 ? 2 : s < 0.75 ? 3 : 4;
+      const score = (date) =>
+        habits.length ? (days[date]?.length || 0) / habits.length : 0;
+
+      async function api(path, opts) {
+        const sep = path.includes("?") ? "&" : "?";
+        const res = await fetch(
+          `${path}${sep}key=${encodeURIComponent(KEY)}`,
+          opts,
+        );
+        if (!res.ok)
+          throw new Error(
+            res.status === 401
+              ? "Missing or wrong ?key= in the URL"
+              : "Request failed",
+          );
+        return res.json();
+      }
+
+      function renderList() {
+        const todayKey = fmt(startOfToday());
+        const isToday = selected === todayKey;
+        document.getElementById("title").textContent = isToday
+          ? "Today"
+          : new Date(selected + "T00:00").toLocaleDateString("en-US", {
+              weekday: "long",
+              month: "short",
+              day: "numeric",
+            });
+        document.getElementById("sub").innerHTML = isToday
+          ? "Click a square below to edit a past day."
+          : `Editing a past day · <a id="back">back to today</a>`;
+        if (!isToday)
+          document.getElementById("back").onclick = () => {
+            selected = todayKey;
+            renderAll();
+          };
+
+        const done = new Set(days[selected] || []);
+        const list = document.getElementById("list");
+        list.innerHTML = "";
+        for (const h of habits) {
+          const row = document.createElement("label");
+          row.className = "habit" + (done.has(h.id) ? " done" : "");
+          row.innerHTML = `<input type="checkbox" ${done.has(h.id) ? "checked" : ""}><span>${h.label}</span>`;
+          row.querySelector("input").onchange = (e) =>
+            toggle(h.id, e.target.checked);
+          list.appendChild(row);
+        }
+        document.getElementById("bar").style.width =
+          Math.round(score(selected) * 100) + "%";
+      }
+
+      async function toggle(habit, checked) {
+        // Optimistic update, roll back if the server rejects it
+        const prev = days[selected] ? [...days[selected]] : [];
+        const set = new Set(prev);
+        checked ? set.add(habit) : set.delete(habit);
+        days[selected] = [...set];
+        renderAll();
+        try {
+          await api("/api/toggle", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ date: selected, habit, done: checked }),
+          });
+        } catch (e) {
+          days[selected] = prev;
+          renderAll();
+          showErr(e.message);
+        }
+      }
+
+      function renderHeat() {
+        const today = startOfToday();
+        const start = new Date(today);
+        start.setDate(start.getDate() - start.getDay() - (WEEKS - 1) * 7);
+        const grid = document.getElementById("grid"),
+          months = document.getElementById("months");
+        grid.innerHTML = "";
+        months.innerHTML = "";
+        let lastMonth = -1,
+          active = 0,
+          perfect = 0;
+
+        for (let w = 0; w < WEEKS; w++) {
+          const first = new Date(start);
+          first.setDate(start.getDate() + w * 7);
+          const label = document.createElement("span");
+          if (first.getMonth() !== lastMonth && first.getDate() <= 7) {
+            label.textContent = first.toLocaleString("en-US", {
+              month: "short",
+            });
+            lastMonth = first.getMonth();
+          }
+          months.appendChild(label);
+          for (let d = 0; d < 7; d++) {
+            const date = new Date(start);
+            date.setDate(start.getDate() + w * 7 + d);
+            const cell = document.createElement("div");
+            cell.className = "cell";
+            if (date > today) {
+              cell.classList.add("empty");
+              grid.appendChild(cell);
+              continue;
+            }
+            const k = fmt(date),
+              s = score(k);
+            cell.dataset.l = level(s);
+            cell.title = `${k}: ${days[k]?.length || 0}/${habits.length}`;
+            if (k === selected) cell.classList.add("sel");
+            cell.onclick = () => {
+              selected = k;
+              renderAll();
+            };
+            if (s > 0) active++;
+            if (s >= 1) perfect++;
+            grid.appendChild(cell);
+          }
+        }
+        // Streak: consecutive days with at least one habit done, ending today (or yesterday)
+        let streak = 0;
+        const cur = new Date(today);
+        if (!score(fmt(cur))) cur.setDate(cur.getDate() - 1);
+        while (score(fmt(cur)) > 0) {
+          streak++;
+          cur.setDate(cur.getDate() - 1);
+        }
+        document.getElementById("stats").innerHTML =
+          `<b>${streak}</b> day streak · <b>${active}</b> active days · <b>${perfect}</b> perfect`;
+      }
+
+      function renderAll() {
+        renderList();
+        renderHeat();
+      }
+      function showErr(m) {
+        document.getElementById("err").textContent = m;
+      }
+
+      (async function init() {
+        try {
+          const data = await api("/api/state");
+          habits = data.habits;
+          days = data.days;
+          selected = fmt(startOfToday());
+          renderAll();
+          // Roll over to the new day if the tab stays open past midnight
+          setInterval(() => {
+            const t = fmt(startOfToday());
+            if (t !== window._lastToday) {
+              window._lastToday = t;
+              if (selected !== t && !window._pinned) selected = t;
+              renderAll();
+            }
+          }, 60000);
+          window._lastToday = fmt(startOfToday());
+        } catch (e) {
+          showErr(e.message);
+        }
+      })();
+    </script>
+  </body>
+</html>
