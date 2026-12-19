@@ -1,5 +1,6 @@
 require("dotenv").config();
 const express = require("express");
+const path = require("path");
 const { MongoClient } = require("mongodb");
 
 // ---- Edit your habits here. `id` must stay stable once you have data. ----
@@ -84,9 +85,11 @@ app.post("/api/toggle", auth, async (req, res) => {
   }
 });
 
-// Locally, serve the page and listen. On Vercel, public/ is served automatically.
+// Locally, start listening. On Vercel the app is exported below.
+// Serve the page from Express itself so it works locally and on Vercel
+app.use(express.static(path.join(__dirname, "public")));
+
 if (require.main === module) {
-  app.use(express.static("public"));
   const port = process.env.PORT || 3000;
   app.listen(port, () => {
     const key = encodeURIComponent(process.env.EDIT_KEY || "");
